@@ -42,7 +42,10 @@ export class AgentLambda extends Construct {
       bundling: {
         minify: true,
         sourceMap: false,
-        externalModules: [],
+        externalModules: [
+          "@anthropic-ai/sdk",
+          "@anthropic-ai/bedrock-sdk",
+        ],
       },
     });
 

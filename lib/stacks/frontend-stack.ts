@@ -1,6 +1,6 @@
 import * as path from "path";
 import { Stack, StackProps, RemovalPolicy, CfnOutput } from "aws-cdk-lib";
-import { Bucket, BlockPublicAccess } from "aws-cdk-lib/aws-s3";
+import { Bucket, BlockPublicAccess, BucketEncryption } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
 import {
   Distribution,
@@ -10,13 +10,11 @@ import {
   AllowedMethods,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3Origin } from "aws-cdk-lib/aws-cloudfront-origins";
-import { Key } from "aws-cdk-lib/aws-kms";
 import { Construct } from "constructs";
 import type { ClientConfig } from "../../config/client.schema";
 
 export interface FrontendStackProps extends StackProps {
   config: ClientConfig;
-  encryptionKey: Key;
   apiBaseUrl: string;
 }
 
@@ -28,10 +26,12 @@ export class FrontendStack extends Stack {
 
     const { config } = props;
 
+    // Use SSE-S3 (Amazon managed) encryption to avoid a cross-stack KMS key
+    // policy dependency cycle between SecretsStack and FrontendStack.
     const bucket = new Bucket(this, "FrontendBucket", {
       bucketName: `${config.clientId}-accelerator-frontend`,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-      encryptionKey: props.encryptionKey,
+      encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: RemovalPolicy.DESTROY,
       autoDeleteObjects: true,
