@@ -1,0 +1,12 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/app.ts",
+  "context": {
+    "clientId": "acme-corp",
+    "bedrockRegion": "us-east-1",
+    "approverEmail": "delivery-approver@example.com",
+    "teamsWebhookSecretArn": "",
+    "sesInboundDomain": "",
+    "jiraWebhookSecret": "",
+    "gitlabWebhookToken": ""
+  }
+}
