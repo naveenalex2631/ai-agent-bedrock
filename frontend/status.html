@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Run Status</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 60px auto; padding: 0 24px; }
+    h1 { font-size: 1.4rem; }
+    .status { padding: 12px 16px; border-radius: 6px; margin-top: 16px; }
+    .RUNNING { background: #ebf5fb; border-left: 4px solid #2e86c1; }
+    .SUCCEEDED { background: #eafaf1; border-left: 4px solid #27ae60; }
+    .FAILED, .TIMED_OUT, .ABORTED { background: #fdedec; border-left: 4px solid #c0392b; }
+    .label { font-weight: 600; text-transform: uppercase; font-size: 0.8rem; letter-spacing: 0.05em; }
+  </style>
+</head>
+<body>
+  <h1>Delivery Run Status</h1>
+  <p id="meta"></p>
+  <div id="statusBox" class="status RUNNING"><span class="label">Checking...</span></div>
+  <script>
+    var API_BASE = window.API_BASE_URL || "";
+    var params = new URLSearchParams(window.location.search);
+    var runId = params.get("runId");
+    var projectId = params.get("projectId");
+    document.getElementById("meta").textContent = "Run: " + runId + " — Project: " + projectId;
+    function checkStatus() {
+      fetch(API_BASE + "/runs/" + encodeURIComponent(runId)).then(function(res) { return res.json(); }).then(function(data) {
+        var box = document.getElementById("statusBox");
+        box.className = "status " + (data.status || "RUNNING");
+        box.innerHTML = "<span class=\"label\">" + (data.status || "RUNNING") + "</span><br>" + (data.message || "");
+        if (!data.status || data.status === "RUNNING") setTimeout(checkStatus, 10000);
+      }).catch(function() {
+        document.getElementById("statusBox").textContent = "Could not fetch status.";
+      });
+    }
+    checkStatus();
+  </script>
+</body>
+</html>

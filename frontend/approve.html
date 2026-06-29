@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Gate Approval</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 500px; margin: 80px auto; padding: 0 24px; text-align: center; }
+    h1 { font-size: 1.3rem; }
+    .gate { background: #f8f9fa; border-radius: 8px; padding: 20px; margin: 20px 0; font-size: 0.95rem; text-align: left; }
+    .actions { display: flex; gap: 12px; justify-content: center; margin-top: 24px; }
+    button { padding: 12px 32px; border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+    #approveBtn { background: #27ae60; color: white; }
+    #rejectBtn { background: #e74c3c; color: white; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #result { margin-top: 20px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <h1>Human Gate Approval</h1>
+  <div class="gate">
+    <div><strong>Gate:</strong> <span id="gateId"></span></div>
+    <div><strong>State:</strong> <span id="stateName"></span></div>
+  </div>
+  <p>Review the artifact before approving. This action cannot be undone.</p>
+  <div class="actions">
+    <button id="approveBtn">Approve</button>
+    <button id="rejectBtn">Reject</button>
+  </div>
+  <div id="result"></div>
+  <script>
+    var API_BASE = window.API_BASE_URL || "";
+    var params = new URLSearchParams(window.location.search);
+    var taskToken = params.get("taskToken");
+    document.getElementById("gateId").textContent = params.get("gateId") || "";
+    document.getElementById("stateName").textContent = params.get("stateName") || "";
+    function submitDecision(action) {
+      document.getElementById("approveBtn").disabled = true;
+      document.getElementById("rejectBtn").disabled = true;
+      fetch(API_BASE + "/runs/" + encodeURIComponent(taskToken) + "/" + action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskToken: taskToken })
+      }).then(function(res) { return res.json().then(function(data) { return { ok: res.ok, data: data }; }); }).then(function(r) {
+        document.getElementById("result").textContent = r.ok ? "Decision recorded: " + action.toUpperCase() : "Error: " + r.data.error;
+      }).catch(function() {
+        document.getElementById("result").textContent = "Network error — try again.";
+        document.getElementById("approveBtn").disabled = false;
+        document.getElementById("rejectBtn").disabled = false;
+      });
+    }
+    document.getElementById("approveBtn").addEventListener("click", function() { submitDecision("approve"); });
+    document.getElementById("rejectBtn").addEventListener("click", function() { submitDecision("reject"); });
+  </script>
+</body>
+</html>
