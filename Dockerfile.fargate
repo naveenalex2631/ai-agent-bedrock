@@ -1,0 +1,26 @@
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci --only=production
+
+COPY agents/shared/ ./agents/shared/
+COPY control-plane/ ./control-plane/
+COPY tsconfig.json ./
+
+ARG AGENT_ID
+COPY agents/${AGENT_ID}/ ./agents/${AGENT_ID}/
+
+RUN npx esbuild agents/${AGENT_ID}/handler.ts \
+  --bundle \
+  --platform=node \
+  --target=node20 \
+  --outfile=dist/handler.js \
+  --external:@aws-sdk/client-secrets-manager
+
+FROM node:20-alpine
+WORKDIR /app
+COPY --from=builder /app/dist/handler.js ./handler.js
+COPY --from=builder /app/node_modules ./node_modules
+ENV NODE_ENV=production
+CMD ["node", "handler.js"]
