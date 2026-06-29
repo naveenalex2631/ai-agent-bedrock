@@ -1,0 +1,226 @@
+{
+  "Comment": "Accelerator Agent Delivery Pipeline — 7 states, 3 human gates",
+  "StartAt": "BUSINESS_CONTEXT",
+  "States": {
+    "BUSINESS_CONTEXT": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${BusinessContextFunctionArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": { "packet.$": "$.Payload" },
+      "ResultPath": "$",
+      "Next": "SPEC",
+      "Retry": [{ "ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 5, "MaxAttempts": 2 }]
+    },
+    "SPEC": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${SpecFunctionArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": { "packet.$": "$.Payload" },
+      "ResultPath": "$",
+      "Next": "GATE_01_SPEC",
+      "Retry": [{ "ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 5, "MaxAttempts": 2 }]
+    },
+    "GATE_01_SPEC": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${NotificationFunctionArn}",
+        "Payload": {
+          "taskToken.$": "$$.Task.Token",
+          "gateId": "gate-01-spec-approval",
+          "stateName": "SPEC",
+          "packet.$": "$.packet"
+        }
+      },
+      "HeartbeatSeconds": 259200,
+      "ResultPath": "$.gateResult",
+      "Next": "ARCHITECTURE"
+    },
+    "ARCHITECTURE": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::ecs:runTask.sync",
+      "Parameters": {
+        "Cluster": "${ClusterArn}",
+        "TaskDefinition": "${ArchitectureTaskDefArn}",
+        "LaunchType": "FARGATE",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets.$": "$.subnets",
+            "SecurityGroups.$": "$.securityGroups",
+            "AssignPublicIp": "DISABLED"
+          }
+        },
+        "Overrides": {
+          "ContainerOverrides": [{
+            "Name": "Agent",
+            "Environment": [
+              { "Name": "SF_INPUT", "Value.$": "States.JsonToString($)" },
+              { "Name": "BEDROCK_REGION", "Value": "${BedrockRegion}" }
+            ]
+          }]
+        }
+      },
+      "ResultPath": "$.ecsResult",
+      "Next": "GATE_02_ARCHITECTURE",
+      "Retry": [{ "ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 30, "MaxAttempts": 1 }]
+    },
+    "GATE_02_ARCHITECTURE": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${NotificationFunctionArn}",
+        "Payload": {
+          "taskToken.$": "$$.Task.Token",
+          "gateId": "gate-02-architecture-approval",
+          "stateName": "ARCHITECTURE",
+          "packet.$": "$.packet"
+        }
+      },
+      "HeartbeatSeconds": 259200,
+      "ResultPath": "$.gateResult",
+      "Next": "DEV_CODE"
+    },
+    "DEV_CODE": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::ecs:runTask.sync",
+      "Parameters": {
+        "Cluster": "${ClusterArn}",
+        "TaskDefinition": "${DevCodeTaskDefArn}",
+        "LaunchType": "FARGATE",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets.$": "$.subnets",
+            "SecurityGroups.$": "$.securityGroups",
+            "AssignPublicIp": "DISABLED"
+          }
+        },
+        "Overrides": {
+          "ContainerOverrides": [{
+            "Name": "Agent",
+            "Environment": [
+              { "Name": "SF_INPUT", "Value.$": "States.JsonToString($)" },
+              { "Name": "BEDROCK_REGION", "Value": "${BedrockRegion}" }
+            ]
+          }]
+        }
+      },
+      "ResultPath": "$.ecsResult",
+      "Next": "PARALLEL_QA"
+    },
+    "PARALLEL_QA": {
+      "Type": "Parallel",
+      "Branches": [
+        {
+          "StartAt": "QA_TEST",
+          "States": {
+            "QA_TEST": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${TestFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "testReport.$": "$.Payload" },
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "QA_SECURITY",
+          "States": {
+            "QA_SECURITY": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${SecurityFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "securityReport.$": "$.Payload" },
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "QA_REVIEW",
+          "States": {
+            "QA_REVIEW": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${ReviewFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "reviewReport.$": "$.Payload" },
+              "End": true
+            }
+          }
+        }
+      ],
+      "ResultPath": "$.qaResults",
+      "Next": "PARALLEL_RELEASE"
+    },
+    "PARALLEL_RELEASE": {
+      "Type": "Parallel",
+      "Branches": [
+        {
+          "StartAt": "RELEASE",
+          "States": {
+            "RELEASE": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${ReleaseFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "releaseArtifact.$": "$.Payload" },
+              "End": true
+            }
+          }
+        },
+        {
+          "StartAt": "POLICY",
+          "States": {
+            "POLICY": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${PolicyFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "policyReport.$": "$.Payload" },
+              "End": true
+            }
+          }
+        }
+      ],
+      "ResultPath": "$.releaseResults",
+      "Next": "GATE_03_RELEASE"
+    },
+    "GATE_03_RELEASE": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${NotificationFunctionArn}",
+        "Payload": {
+          "taskToken.$": "$$.Task.Token",
+          "gateId": "gate-03-release-approval",
+          "stateName": "PARALLEL_RELEASE",
+          "releaseResults.$": "$.releaseResults"
+        }
+      },
+      "HeartbeatSeconds": 259200,
+      "ResultPath": "$.gateResult",
+      "Next": "PARALLEL_OPS"
+    },
+    "PARALLEL_OPS": {
+      "Type": "Parallel",
+      "Branches": [
+        {
+          "StartAt": "OBSERVABILITY",
+          "States": {
+            "OBSERVABILITY": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": { "FunctionName": "${ObservabilityFunctionArn}", "Payload.$": "$" },
+              "ResultSelector": { "opsReport.$": "$.Payload" },
+              "End": true
+            }
+          }
+        }
+      ],
+      "ResultPath": "$.opsResults",
+      "End": true
+    }
+  }
+}
